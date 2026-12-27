@@ -187,10 +187,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateBackButtonVisibility(currentUrl: String?) {
         val urlLower = currentUrl?.lowercase().orEmpty()
-        val isAuthRoute = urlLower.contains("cadastro") ||
-            urlLower.contains("login") ||
-            urlLower.contains("register")
-        backButton.visibility = if (webView.canGoBack() || isAuthRoute) View.VISIBLE else View.GONE
+        val isCadastroRoute = urlLower.contains("cadastro") || urlLower.contains("register")
+        backButton.visibility = if (isCadastroRoute) View.VISIBLE else View.GONE
     }
 
     private fun injectSidebarEnhancements(view: WebView?) {
@@ -219,27 +217,71 @@ class MainActivity : AppCompatActivity() {
                     document.head.appendChild(style);
                 }
 
-                var normalize = function(path) {
-                    if (!path) return '/';
-                    return path.length > 1 ? path.replace(/\/+$/, '') : path;
-                };
-                var currentHref = normalize(window.location.href.split('#')[0].split('?')[0]);
-                var currentPath = normalize(window.location.pathname);
+                var itemSelector = 'aside a, nav a, [class*="sidebar"] a, [class*="menu"] a, [class*="drawer"] a, aside button, [class*="sidebar"] button';
 
-                var links = document.querySelectorAll(
-                    'aside a[href], nav a[href], [class*="sidebar"] a[href], [class*="menu"] a[href], [class*="drawer"] a[href]'
-                );
-                for (var i = 0; i < links.length; i++) {
-                    var link = links[i];
-                    link.classList.remove('hub-app-nav-active');
-                    try {
-                        var url = new URL(link.getAttribute('href'), window.location.origin);
-                        var linkHref = normalize(url.href.split('#')[0].split('?')[0]);
-                        var linkPath = normalize(url.pathname);
-                        if (linkHref === currentHref || linkPath === currentPath) {
-                            link.classList.add('hub-app-nav-active');
+                window.__hubUpdateSidebarActive = function(clickedEl) {
+                    var normalize = function(path) {
+                        if (!path) return '/';
+                        return path.length > 1 ? path.replace(/\/+$/, '') : path;
+                    };
+                    var currentHref = normalize(window.location.href.split('#')[0].split('?')[0]);
+                    var currentPath = normalize(window.location.pathname);
+
+                    var items = document.querySelectorAll(itemSelector);
+                    for (var i = 0; i < items.length; i++) {
+                        items[i].classList.remove('hub-app-nav-active');
+                    }
+
+                    if (clickedEl) {
+                        clickedEl.classList.add('hub-app-nav-active');
+                        return;
+                    }
+
+                    for (var j = 0; j < items.length; j++) {
+                        var item = items[j];
+                        var href = item.getAttribute('href');
+                        if (!href) continue;
+                        try {
+                            var url = new URL(href, window.location.origin);
+                            var linkHref = normalize(url.href.split('#')[0].split('?')[0]);
+                            var linkPath = normalize(url.pathname);
+                            if (linkHref === currentHref || linkPath === currentPath) {
+                                item.classList.add('hub-app-nav-active');
+                            }
+                        } catch (e) {}
+                    }
+                };
+
+                window.__hubUpdateSidebarActive();
+
+                if (!window.__hubSidebarHooked) {
+                    window.__hubSidebarHooked = true;
+
+                    document.addEventListener('click', function(e) {
+                        var el = e.target && e.target.closest ? e.target.closest(itemSelector) : null;
+                        if (el) {
+                            window.__hubUpdateSidebarActive(el);
+                            setTimeout(function() { window.__hubUpdateSidebarActive(); }, 100);
                         }
-                    } catch (e) {}
+                    }, true);
+
+                    var origPushState = history.pushState;
+                    history.pushState = function() {
+                        var ret = origPushState.apply(this, arguments);
+                        setTimeout(function() { window.__hubUpdateSidebarActive(); }, 100);
+                        return ret;
+                    };
+
+                    var origReplaceState = history.replaceState;
+                    history.replaceState = function() {
+                        var ret = origReplaceState.apply(this, arguments);
+                        setTimeout(function() { window.__hubUpdateSidebarActive(); }, 100);
+                        return ret;
+                    };
+
+                    window.addEventListener('popstate', function() {
+                        setTimeout(function() { window.__hubUpdateSidebarActive(); }, 100);
+                    });
                 }
             })();
         """.trimIndent()
